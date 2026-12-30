@@ -169,9 +169,8 @@ impl Panel {
                 ui.spacing_mut().item_spacing = vec2(6., 7.);
                 ui.spacing_mut().button_padding = vec2(9., 5.);
                 ui.horizontal(|ui| {
-                    let (mark, _) = ui.allocate_exact_size(Vec2::splat(31.), Sense::hover());
-                    view.image(ui.painter(), view.mark, mark);
-                    ui.label(section("Rusty Bar"));
+                    pulse_ui::logo(ui, t, "Bar").on_hover_text("Rusty Bar");
+                    ui.label(RichText::new("Rusty Bar").font(bold(25.)).color(t.accent));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if glyph_button(ui, "\u{e711}", "Dismiss  ·  Esc").clicked() {
                             event = Event::Close;
