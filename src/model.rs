@@ -47,6 +47,35 @@ pub struct Pin {
     pub path: PathBuf,
 }
 
+pub const ACCENTS: [&str; 6] = ["Mint", "Lilac", "Blue", "Amber", "Pink", "Teal"];
+pub const MAX_PROFILES: usize = 16;
+pub const MAX_PROFILE_NAME: usize = 40;
+
+// Keep the live settings flat for existing files. Only these preferences travel
+// with a profile; pins and the profile library always belong to the bar.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Appearance {
+    pub display: Option<String>,
+    pub edge: Edge,
+    pub size: Size,
+    pub only_here: bool,
+    pub stretch: bool,
+    pub titles: bool,
+    pub retract: bool,
+    pub light: bool,
+    pub accent: usize,
+    pub twelve_hour: bool,
+    pub seconds: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Profile {
+    pub name: String,
+    pub appearance: Appearance,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
@@ -62,6 +91,10 @@ pub struct Settings {
     pub twelve_hour: bool,
     pub seconds: bool,
     pub pins: Vec<Pin>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub profiles: Vec<Profile>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active_profile: Option<String>,
 }
 
 impl Default for Settings {
@@ -79,6 +112,8 @@ impl Default for Settings {
             twelve_hour: false,
             seconds: false,
             pins: Vec::new(),
+            profiles: Vec::new(),
+            active_profile: None,
         }
     }
 }
@@ -103,12 +138,140 @@ impl Settings {
     }
 
     fn validate(&self) -> Result<()> {
-        ensure!(self.accent < 6, "Unknown accent color");
+        ensure!(self.accent < ACCENTS.len(), "Unknown accent color");
+        ensure!(self.profiles.len() <= MAX_PROFILES, "Too many profiles");
+        for profile in &self.profiles {
+            ensure!(profile.name == profile.name.trim(), "Invalid profile name");
+            self.check_profile(Some(&profile.name), profile)?;
+        }
+        if let Some(name) = &self.active_profile {
+            self.profile_index(name)?;
+        }
         ensure!(self.pins.len() <= MAX_PINS, "Too many pins");
         let mut seen = HashSet::new();
         for pin in &self.pins {
             pin.validate()?;
             ensure!(seen.insert(path_key(&pin.path)), "Duplicate saved pin");
+        }
+        Ok(())
+    }
+
+    pub fn appearance(&self) -> Appearance {
+        Appearance {
+            display: self.display.clone(),
+            edge: self.edge,
+            size: self.size,
+            only_here: self.only_here,
+            stretch: self.stretch,
+            titles: self.titles,
+            retract: self.retract,
+            light: self.light,
+            accent: self.accent,
+            twelve_hour: self.twelve_hour,
+            seconds: self.seconds,
+        }
+    }
+
+    pub fn set_appearance(&mut self, appearance: Appearance) {
+        self.display = appearance.display;
+        self.edge = appearance.edge;
+        self.size = appearance.size;
+        self.only_here = appearance.only_here;
+        self.stretch = appearance.stretch;
+        self.titles = appearance.titles;
+        self.retract = appearance.retract;
+        self.light = appearance.light;
+        self.accent = appearance.accent;
+        self.twelve_hour = appearance.twelve_hour;
+        self.seconds = appearance.seconds;
+    }
+
+    pub fn active(&self) -> Option<&Profile> {
+        let name = self.active_profile.as_ref()?;
+        self.profiles.iter().find(|p| &p.name == name)
+    }
+
+    fn profile_index(&self, name: &str) -> Result<usize> {
+        self.profiles
+            .iter()
+            .position(|p| p.name == name)
+            .context("That profile no longer exists")
+    }
+
+    pub fn check_profile(
+        &self,
+        original: Option<&str>,
+        profile: &Profile,
+    ) -> Result<Option<usize>> {
+        let index = original.map(|name| self.profile_index(name)).transpose()?;
+        ensure!(
+            index.is_some() || self.profiles.len() < MAX_PROFILES,
+            "Remove a profile to save another"
+        );
+        let name = profile.name.trim();
+        ensure!(!name.is_empty(), "Enter a profile name");
+        ensure!(
+            name.chars().count() <= MAX_PROFILE_NAME && !profile.name.chars().any(char::is_control),
+            "Use up to {MAX_PROFILE_NAME} characters on one line"
+        );
+        let key = name.to_lowercase();
+        ensure!(
+            !self
+                .profiles
+                .iter()
+                .enumerate()
+                .any(|(i, p)| Some(i) != index && p.name.to_lowercase() == key),
+            "A profile already uses this name"
+        );
+        ensure!(
+            profile.appearance.accent < ACCENTS.len(),
+            "Unknown profile accent color"
+        );
+        ensure!(
+            profile
+                .appearance
+                .display
+                .as_ref()
+                .is_none_or(|id| { !id.trim().is_empty() && !id.chars().any(char::is_control) }),
+            "Invalid profile display"
+        );
+        Ok(index)
+    }
+
+    pub fn save_profile(
+        &mut self,
+        original: Option<&str>,
+        mut profile: Profile,
+        apply: bool,
+    ) -> Result<()> {
+        let index = self.check_profile(original, &profile)?;
+        profile.name = profile.name.trim().to_owned();
+        if apply || (original.is_some() && self.active_profile.as_deref() == original) {
+            self.active_profile = Some(profile.name.clone());
+        }
+        if apply {
+            self.set_appearance(profile.appearance.clone());
+        }
+        if let Some(index) = index {
+            self.profiles[index] = profile;
+        } else {
+            self.profiles.push(profile);
+        }
+        Ok(())
+    }
+
+    pub fn apply_profile(&mut self, name: &str) -> Result<()> {
+        let profile = &self.profiles[self.profile_index(name)?];
+        self.set_appearance(profile.appearance.clone());
+        self.active_profile = Some(name.to_owned());
+        Ok(())
+    }
+
+    pub fn remove_profile(&mut self, name: &str) -> Result<()> {
+        let index = self.profile_index(name)?;
+        self.profiles.remove(index);
+        if self.active_profile.as_deref() == Some(name) {
+            self.active_profile = None;
         }
         Ok(())
     }
@@ -400,6 +563,13 @@ pub fn search(groups: &[Group], filter: Option<&Key>, query: &str) -> Vec<Match>
 pub mod fixtures {
     use super::*;
 
+    pub fn profile(name: &str, settings: &Settings) -> Profile {
+        Profile {
+            name: name.into(),
+            appearance: settings.appearance(),
+        }
+    }
+
     pub fn pin(name: &str) -> Pin {
         Pin {
             name: name.into(),
@@ -425,6 +595,22 @@ pub mod fixtures {
 #[cfg(test)]
 mod tests {
     use super::{fixtures::*, *};
+
+    struct Fixture(PathBuf);
+
+    impl Fixture {
+        fn new(test: &str) -> Self {
+            let root = PathBuf::from(format!(".bar-test-{test}-{}", std::process::id()));
+            fs::create_dir(&root).unwrap();
+            Self(root)
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
 
     #[test]
     fn only_absolute_local_exe_syntax_is_persistable() {
@@ -462,15 +648,7 @@ mod tests {
 
     #[test]
     fn reordered_pins_and_appearance_survive_updates_without_overwriting_invalid_data() {
-        struct Fixture(PathBuf);
-        impl Drop for Fixture {
-            fn drop(&mut self) {
-                let _ = fs::remove_dir_all(&self.0);
-            }
-        }
-        let root = PathBuf::from(format!(".bar-test-{}", std::process::id()));
-        fs::create_dir(&root).unwrap();
-        let fixture = Fixture(root);
+        let fixture = Fixture::new("pins");
         let file = fixture.0.join("settings.json");
         let mut settings = Settings::load(&file).unwrap();
         settings.add(pin("Viewer")).unwrap();
@@ -493,6 +671,129 @@ mod tests {
         let original = fs::read(&file).unwrap();
         assert!(Settings::load(&file).is_err());
         assert_eq!(fs::read(&file).unwrap(), original);
+    }
+
+    #[test]
+    fn legacy_settings_and_profiles_round_trip_without_resetting_live_edits() {
+        let fixture = Fixture::new("profiles");
+        let file = fixture.0.join("settings.json");
+        let legacy = br#"{
+            "display":"B","edge":"Left","size":"Slim","only_here":true,
+            "light":true,"accent":4,"pins":[{"name":"Notes","path":"C:\\Apps\\Notes.exe"}]
+        }"#;
+        fs::write(&file, legacy).unwrap();
+        let mut settings = Settings::load(&file).unwrap();
+        assert!(settings.profiles.is_empty() && settings.active().is_none());
+        assert_eq!(settings.edge, Edge::Left);
+        assert_eq!(settings.display.as_deref(), Some("B"));
+        assert_eq!(settings.pins[0].path, Path::new(r"C:\Apps\Notes.exe"));
+        assert_eq!(fs::read(&file).unwrap(), legacy);
+
+        let desk = profile("Büro", &settings);
+        settings.save_profile(None, desk.clone(), false).unwrap();
+        settings
+            .save_profile(None, profile("Away", &Settings::default()), true)
+            .unwrap();
+        settings.apply_profile("Büro").unwrap();
+        settings.save(&file).unwrap();
+        let mut restored = Settings::load(&file).unwrap();
+        assert_eq!(restored, settings);
+        assert_eq!(restored.active(), Some(&desk));
+        assert_eq!(restored.appearance(), desk.appearance);
+        restored.edge = Edge::Right;
+        restored.save(&file).unwrap();
+        let edited = Settings::load(&file).unwrap();
+        assert_eq!(edited.edge, Edge::Right);
+        assert_eq!(edited.active(), Some(&desk));
+        assert_eq!(edited.pins, settings.pins);
+
+        let saved = serde_json::to_value(edited).unwrap();
+        for (key, value) in [
+            ("accent", serde_json::json!(99)),
+            ("pins", serde_json::json!([])),
+            ("display", serde_json::json!("")),
+        ] {
+            let mut invalid = saved.clone();
+            invalid["profiles"][1]["appearance"][key] = value;
+            let bytes = serde_json::to_vec(&invalid).unwrap();
+            fs::write(&file, &bytes).unwrap();
+            assert!(Settings::load(&file).is_err());
+            assert_eq!(fs::read(&file).unwrap(), bytes);
+        }
+    }
+
+    #[test]
+    fn profiles_update_and_rename_explicitly_and_removal_never_changes_the_live_bar() {
+        let mut settings = Settings {
+            pins: vec![pin("Viewer")],
+            ..Settings::default()
+        };
+        settings
+            .save_profile(None, profile("  Desk  ", &settings), true)
+            .unwrap();
+        settings.edge = Edge::Bottom;
+        let mut renamed = settings.active().unwrap().clone();
+        renamed.name = "Work".into();
+        settings.save_profile(Some("Desk"), renamed, false).unwrap();
+        assert_eq!(settings.active_profile.as_deref(), Some("Work"));
+        assert_eq!(settings.active().unwrap().appearance.edge, Edge::Top);
+        assert_eq!(settings.edge, Edge::Bottom);
+        let updated = profile("Work", &settings);
+        settings
+            .save_profile(Some("Work"), updated.clone(), true)
+            .unwrap();
+        assert_eq!(settings.active(), Some(&updated));
+        assert!(settings.remove_profile("Desk").is_err());
+        assert_eq!(settings.active(), Some(&updated));
+        settings.remove_profile("Work").unwrap();
+        assert!(settings.active_profile.is_none() && settings.profiles.is_empty());
+        assert_eq!(settings.appearance(), updated.appearance);
+        assert_eq!(settings.pins, vec![pin("Viewer")]);
+    }
+
+    #[test]
+    fn invalid_or_stale_profile_changes_are_atomic_and_the_limit_allows_edits() {
+        let mut settings = Settings::default();
+        settings
+            .save_profile(None, profile("Café", &settings), true)
+            .unwrap();
+        let before = settings.clone();
+        for name in [
+            "",
+            "   ",
+            "Name\n",
+            " CAFÉ ",
+            &"é".repeat(MAX_PROFILE_NAME + 1),
+        ] {
+            assert!(
+                settings
+                    .save_profile(None, profile(name, &settings), true)
+                    .is_err()
+            );
+        }
+        assert!(settings.apply_profile("Missing").is_err());
+        assert!(
+            settings
+                .save_profile(Some("Missing"), profile("Twin", &settings), true)
+                .is_err()
+        );
+        assert_eq!(settings, before);
+        for n in 1..MAX_PROFILES {
+            settings
+                .save_profile(None, profile(&format!("Layout {n}"), &settings), false)
+                .unwrap();
+        }
+        let last = profile("Focus", &settings);
+        assert!(settings.save_profile(None, last.clone(), false).is_err());
+        assert!(
+            settings
+                .save_profile(Some("Café"), profile("layout 1", &settings), false)
+                .is_err()
+        );
+        settings
+            .save_profile(Some("Café"), last.clone(), false)
+            .unwrap();
+        assert_eq!(settings.active(), Some(&last));
     }
 
     #[test]

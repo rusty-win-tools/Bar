@@ -231,6 +231,8 @@ pub fn render(ctx: &Context, view: View<'_>, settings: &Settings, retracted: boo
                         } else {
                             out.event = Event::Act(group.primary());
                         }
+                    } else if response.secondary_clicked() && slot.tile == Tile::Settings {
+                        out.event = Event::Toggle(Page::Profiles);
                     } else if response.clicked() {
                         out.event = Event::Toggle(match slot.tile {
                             Tile::Quick | Tile::Clock => Page::Quick,
@@ -264,8 +266,11 @@ fn describe(tile: Tile, view: View<'_>, settings: &Settings) -> (String, String)
             view.clock.time(settings.twelve_hour, true),
         ),
         Tile::Settings => (
-            "Bar settings".into(),
-            "Display, edge, appearance and clock".into(),
+            settings.active_profile.as_ref().map_or_else(
+                || "Bar settings".into(),
+                |name| format!("Bar settings · {name}"),
+            ),
+            "Right-click to switch profiles".into(),
         ),
         Tile::Exit => (
             "Exit Rusty Bar".into(),

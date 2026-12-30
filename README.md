@@ -1,10 +1,25 @@
-![Rusty Bar](docs/images/banner.svg)
-
-# Rusty Bar
+<p align="center"><img src="docs/images/banner.svg" width="100%" alt="Rusty Bar: Pin apps and switch windows on a modern taskbar"></p>
+<h1 align="center"><img src="docs/images/icon.svg" width="40" height="40" align="middle" alt=""> Rusty Bar</h1>
+<p align="center"><a href="#windows-downloads">Install</a> &middot; <a href="#switch-windows">Switch windows</a> &middot; <a href="#switch-layouts-with-profiles">Switch layouts with profiles</a> &middot; <a href="#scope-privacy-and-troubleshooting">Privacy</a> &middot; <a href="#build-and-check">Build</a> &middot; <a href="https://github.com/rusty-win-tools/Bar/blob/main/docs/images/icon.ico?raw=true">Windows icon</a></p>
 
 Bar is a second taskbar for Windows 10 and 11. It floats along one display edge, leaving Explorer, the Windows taskbar and the desktop work area alone. It does not need administrator access.
 
-[Download the latest release](https://github.com/rusty-win-tools/Bar/releases/latest). Extract the ZIP for your Windows architecture (x64 or ARM64) and run `Bar.exe`. Look for the strip at the **top center of your primary display** on first launch. Only one copy runs per user.
+## Windows downloads
+
+Sign in to GitHub with access to this repository. Check **Settings > System > About > System type** if you're unsure which file to use.
+
+| Your PC | Installer | Portable |
+| --- | --- | --- |
+| Intel or AMD (x64) | [Install x64](https://github.com/rusty-win-tools/Bar/releases/latest/download/Bar-windows-x64.msi) | [x64 ZIP](https://github.com/rusty-win-tools/Bar/releases/latest/download/Bar-windows-x64.zip) |
+| Windows on Arm (ARM64) | [Install ARM64](https://github.com/rusty-win-tools/Bar/releases/latest/download/Bar-windows-arm64.msi) | [ARM64 ZIP](https://github.com/rusty-win-tools/Bar/releases/latest/download/Bar-windows-arm64.zip) |
+
+- **Installer:** Close the app before updating. Run the MSI, then open **Rusty Bar** from Start. It installs for your account only. Uninstall in **Settings > Apps** without removing your data or portable copies.
+- **Portable:** Extract the ZIP to a folder and run `Bar.exe`. No setup is required.
+
+The [latest release](https://github.com/rusty-win-tools/Bar/releases/latest) includes standalone executables and checksums.
+To check a download, compare its `Get-FileHash` result in PowerShell with the entry for that filename in `SHA256SUMS.txt`.
+
+Look for the strip at the **top center of your primary display** on first launch. Only one copy runs per user.
 
 ## Switch windows
 
@@ -15,12 +30,12 @@ Bar is a second taskbar for Windows 10 and 11. It floats along one display edge,
 | Right-click an app | See its windows and available pin controls. **Open new** or middle-click a pin to request another instance. Some apps reuse a window. |
 | Magnifier or `+N` | Find any listed window or closed pin, including those that did not fit. Search by app name or title; multiple words narrow the results. |
 | Bar mark or clock | See local time and the current month. Open Home, Downloads, Documents, Desktop or Pictures in Explorer. |
-| Gear | Choose the monitor, edge, size, colors and clock format. |
+| Gear | Choose the monitor, edge, size, colors and clock format. **Right-click** to switch profiles. |
 | `×` on the strip | Confirm **Exit Bar**. This does not close any of your apps. The `×` inside a panel only dismisses that panel. |
 
-Hover over a button for its name and action. The long accent line marks the foreground app; a shorter line marks other running apps, a dot means all its windows are minimized, and no line means a closed pin. On very narrow strips some controls move off the strip; open **Settings** to reach all four pages and **Exit Bar**.
+Hover over a button for its name and action. The long accent line marks the foreground app; a shorter line marks other running apps, a dot means all its windows are minimized, and no line means a closed pin. On very narrow strips some controls move off the strip; open **Settings** to reach all five pages and **Exit Bar**.
 
-**While the panel is focused:** `Ctrl+F` searches Bar’s windows and pins, `Ctrl+P` opens Pins, `Ctrl+K` opens Quick, and `Ctrl+,` opens Settings. In the search field use `↑` / `↓` to select and `Enter` to switch or launch. `Esc` clears a query, then dismisses the panel. These are not global shortcuts.
+**While the panel is focused:** `Ctrl+F` searches Bar’s windows and pins, `Ctrl+P` opens Pins, `Ctrl+K` opens Quick, `Ctrl+L` opens Profiles, and `Ctrl+,` opens Settings. In the search field use `↑` / `↓` to select and `Enter` to switch or launch. `Esc` clears a query, then dismisses the panel. These are not global shortcuts.
 
 ## Pin apps
 
@@ -38,13 +53,23 @@ Bar accepts up to 128 distinct local desktop executables. A `.lnk` must identify
 - Bar uses the existing work area, **not** a reserved band. It can overlap maximized windows. Enable **Retract** to leave a thin rail after one second away; hover over it to reveal the controls.
 - Bar lowers itself behind a foreground full-screen window covering its display, then returns automatically. This is based on window geometry and may briefly lag or misclassify custom frames, overlays and some games.
 
+## Switch layouts with profiles
+
+Right-click the gear or open **Profiles** (`Ctrl+L` in the panel). Each profile remembers the display, edge, size, window filter, stretch, retraction, titles, theme, accent and clock options. **Pins and their order are always shared.** A disconnected display falls back to the primary without changing the saved choice.
+
+1. **Save current…** (`Ctrl+S` in the list) starts with your live bar. Name it **Desk**, for example, and choose **Save & apply**. Up to 16 profiles can have distinct names of up to 40 characters.
+2. Choose **Save current…** again, name the copy **Presentation** and customize it in the preview. Uncheck **Use on Bar after saving** to save without switching. Use `Ctrl+S` to save in the editor or `Esc` to cancel.
+3. Click a preview or use `↑` / `↓` and `Enter` to switch. The strip changes immediately and remembers the selection after restart. If no profile holds your current layout, Bar asks before replacing it.
+4. **Settings** changes the live bar, not the saved profile. **Modified** marks a difference. In Profiles, choose **Update…** to review and save those changes to the active profile, or **Save current…** for a new copy.
+5. Choose **Edit** beside any profile to rename or customize it. **Remove…** asks for confirmation and deletes only that profile; even removing the active one leaves the live bar alone.
+
 ## Scope, privacy and troubleshooting
 
 Bar reads visible, titled top-level window metadata, foreground/minimized state, display geometry and icons locally. It checks for changes about twice a second. Tool windows, most owned popups and DWM-cloaked windows are omitted. Grouping uses the executable path, not a browser profile or Windows AppUserModelID. Protected processes and shared hosts may appear separately; if an icon is inaccessible Bar shows an initial. Some Store apps, elevated windows or other virtual desktops may not be listed or switchable. If Windows blocks activation, use `Alt+Tab` or the native taskbar.
 
-Settings and ordered pin names/paths are plain JSON in `%LOCALAPPDATA%\Bar\settings.json`. Bar also uses a session lock there. Window titles, unpinned app paths, icons and search text stay in memory. There is no telemetry, account, service, global input hook, startup registration or system-settings change. Opening apps or redirected Windows folders is an explicit user action and may use those apps’ or Windows’ own network access.
+Settings, profiles and ordered pin names/paths are plain JSON in `%LOCALAPPDATA%\Bar\settings.json`. Existing settings and pins work without creating a profile. Bar also uses a session lock there. Window titles, unpinned app paths, icons and search text stay in memory. There is no telemetry, account, service, global input hook, startup registration or system-settings change. Opening apps or redirected Windows folders is an explicit user action and may use those apps’ or Windows’ own network access.
 
-An amber dot on the gear signals a problem; open a panel for details. Bar will not overwrite unreadable or invalid settings. Exit Bar, repair or rename `settings.json`, then reopen it. Renaming the file also resets placement and pins without deleting the old copy. To uninstall the portable build, exit Bar, remove the extracted files and optionally remove its local data folder.
+An amber dot on the gear signals a problem; open a panel for details. Bar will not overwrite unreadable or invalid settings. Exit Bar, repair or rename `settings.json`, then reopen it. Renaming the file also resets placement, profiles and pins without deleting the old copy. To uninstall the portable build, exit Bar, remove the extracted files and optionally remove its local data folder.
 
 ## Build and check
 
@@ -59,4 +84,17 @@ cargo clippy --locked --all-targets -- -D warnings
 .\release.ps1 -Architecture arm64
 ```
 
-The release script writes the executable and ZIP under `dist`. Tests cover synthetic window lists, switching decisions, keyboard and drag input, pin persistence, display fallback, DPI-aware edge and overflow layouts, and read-only monitor/system-icon checks. They do not open a native Bar window, launch pinned programs or manipulate desktop windows.
+The release script writes the executable and ZIP under `dist`. Tests cover synthetic window lists, switching decisions, keyboard and drag input, profile switching, legacy settings and pin persistence, display fallback, DPI-aware edge and overflow layouts, and read-only monitor/system-icon checks. They do not open a native Bar window, launch pinned programs or manipulate desktop windows.
+
+### Build the Windows installer
+
+From the repository root in PowerShell 7.3 or later, with the .NET 8 SDK or newer:
+
+```powershell
+.\release.ps1 -Architecture x64
+.\installer\build.ps1 -Architecture x64
+```
+
+Use `arm64` in both commands for Windows on Arm. The installer script restores WiX 5.0.2
+in a temporary folder and checks the packaged executable against the ZIP before writing
+the MSI to `dist`.

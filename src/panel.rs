@@ -1,7 +1,9 @@
+mod profiles;
+
 use crate::{
     Event, View, align_popup,
     layout::{Bounds, Display},
-    model::{self, Action, Edge, Intent, Key as AppKey, Pin, Settings, Size},
+    model::{self, Action, Appearance, Edge, Intent, Key as AppKey, Pin, Settings, Size},
     pins::{Folder, Job},
     popup_builder,
 };
@@ -14,6 +16,7 @@ pub enum Page {
     Pins,
     #[default]
     Quick,
+    Profiles,
     Settings,
     Exit,
 }
@@ -30,6 +33,7 @@ pub struct Panel {
     selected: usize,
     preview: Option<Pin>,
     remove: Option<AppKey>,
+    profiles: profiles::Profiles,
     problem: Option<String>,
 }
 
@@ -54,6 +58,7 @@ impl Panel {
         self.selected = 0;
         self.preview = None;
         self.remove = None;
+        self.profiles = profiles::Profiles::default();
         self.problem = None;
         self.page = page;
     }
@@ -130,7 +135,7 @@ impl Panel {
                         self.query.clear();
                         self.selected = 0;
                         self.focus_search = true;
-                    } else {
+                    } else if self.page != Page::Profiles || !self.profiles.back() {
                         return Event::Close;
                     }
                 }
@@ -138,6 +143,7 @@ impl Panel {
                     (Key::F, Page::Windows(None)),
                     (Key::P, Page::Pins),
                     (Key::K, Page::Quick),
+                    (Key::L, Page::Profiles),
                     (Key::Comma, Page::Settings),
                 ] {
                     if ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, key)) {
@@ -190,6 +196,7 @@ impl Panel {
                         ("Windows", Page::Windows(None), "Ctrl+F"),
                         ("Pins", Page::Pins, "Ctrl+P"),
                         ("Quick", Page::Quick, "Ctrl+K"),
+                        ("Profiles", Page::Profiles, "Ctrl+L"),
                         ("Settings", Page::Settings, "Ctrl+,"),
                     ] {
                         let active = self.page == page
@@ -222,6 +229,11 @@ impl Panel {
                 }
                 if let Page::Windows(key) = self.page.clone() {
                     event = self.windows(ui, view, key);
+                } else if self.page == Page::Profiles {
+                    match self.profiles.show(ui, view, settings) {
+                        Ok(action) => event = action,
+                        Err(e) => self.problem = Some(e.to_string()),
+                    }
                 } else {
                     ScrollArea::vertical()
                         .id_salt(("page", std::mem::discriminant(&self.page)))
@@ -232,7 +244,7 @@ impl Panel {
                                 Page::Quick => quick(ui, view, settings),
                                 Page::Settings => preferences(ui, view, settings),
                                 Page::Exit => exit(ui, t),
-                                Page::Windows(_) => unreachable!(),
+                                Page::Windows(_) | Page::Profiles => unreachable!(),
                             };
                         });
                 }
@@ -650,6 +662,24 @@ fn quick(ui: &mut Ui, view: View<'_>, settings: &Settings) -> Event {
 }
 
 fn preferences(ui: &mut Ui, view: View<'_>, settings: &mut Settings) -> Event {
+    if profiles::link(ui, view, settings).clicked() {
+        return Event::Toggle(Page::Profiles);
+    }
+    let mut live = settings.appearance();
+    appearance_controls(ui, view, &mut live);
+    settings.set_appearance(live);
+    ui.separator();
+    ui.label(small(
+        view.t,
+        "Ctrl+F  Windows    Ctrl+P  Pins    Ctrl+K  Quick    Ctrl+L  Profiles    Ctrl+,  Settings",
+    ));
+    if ui.button("Exit Bar…").clicked() {
+        return Event::Toggle(Page::Exit);
+    }
+    Event::None
+}
+
+fn appearance_controls(ui: &mut Ui, view: View<'_>, settings: &mut Appearance) {
     let t = view.t;
     let displays = &view.desktop.displays;
     ui.label(section("Placement"));
@@ -658,6 +688,12 @@ fn preferences(ui: &mut Ui, view: View<'_>, settings: &mut Settings) -> Event {
         .find(|d| Some(&d.id) == settings.display.as_ref());
     let title = current
         .map(Display::name)
+        .or_else(|| {
+            settings
+                .display
+                .as_deref()
+                .map(|id| format!("{} · Offline", display_name(id)))
+        })
         .unwrap_or_else(|| "Follow primary display".into());
     ComboBox::from_id_salt("monitor")
         .width(ui.available_width() - 3.)
@@ -708,12 +744,7 @@ fn preferences(ui: &mut Ui, view: View<'_>, settings: &mut Settings) -> Event {
     ui.horizontal_wrapped(|ui| {
         ui.selectable_value(&mut settings.light, false, "Dark");
         ui.selectable_value(&mut settings.light, true, "Light");
-        for (i, (color, name)) in t
-            .series
-            .iter()
-            .zip(["Mint", "Lilac", "Blue", "Amber", "Pink", "Teal"])
-            .enumerate()
-        {
+        for (i, (color, name)) in t.series.iter().zip(model::ACCENTS).enumerate() {
             let (r, response) = ui.allocate_exact_size(Vec2::splat(28.), Sense::click());
             response.widget_info(|| {
                 WidgetInfo::selected(WidgetType::RadioButton, true, settings.accent == i, name)
@@ -738,15 +769,10 @@ fn preferences(ui: &mut Ui, view: View<'_>, settings: &mut Settings) -> Event {
         !settings.edge.vertical(),
         Checkbox::new(&mut settings.seconds, "Seconds on horizontal bars"),
     );
-    ui.separator();
-    ui.label(small(
-        t,
-        "Ctrl+F   Windows     Ctrl+P   Pins     Ctrl+K   Quick     Ctrl+,   Settings",
-    ));
-    if ui.button("Exit Bar…").clicked() {
-        return Event::Toggle(Page::Exit);
-    }
-    Event::None
+}
+
+fn display_name(id: &str) -> String {
+    format!("Display {}", id.trim_start_matches(r"\\.\DISPLAY"))
 }
 
 fn exit(ui: &mut Ui, t: Palette) -> Event {

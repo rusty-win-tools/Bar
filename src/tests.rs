@@ -1,7 +1,7 @@
 //! Exercise egui's in-memory input/output only. No native viewport is created
 //! and no resulting action is dispatched to the operating system.
 use super::*;
-use model::{Intent, fixtures::*};
+use model::{Appearance, Edge, Intent, Profile, Size, fixtures::*};
 use pulse_ui::egui::Event as Input;
 
 struct Fixture {
@@ -77,10 +77,12 @@ impl Fixture {
 
     fn frame(&mut self, events: Vec<Input>) -> Event {
         let bar = self.bar();
+        let display = &self.desktop.displays[0];
         let size = if self.panel.open {
-            vec2(462., 550.)
+            let panel = display.popup(self.settings.edge, bar, self.panel.anchor, [462., 550.]);
+            vec2(panel.w as f32, panel.h as f32) / display.scale()
         } else {
-            vec2(bar.w as f32, bar.h as f32)
+            vec2(bar.w as f32, bar.h as f32) / display.scale()
         };
         let input = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
@@ -133,12 +135,16 @@ fn pointer(pos: Pos2, button: PointerButton, pressed: bool) -> Input {
 }
 
 fn key(key: Key) -> Input {
+    shortcut(key, Modifiers::NONE)
+}
+
+fn shortcut(key: Key, modifiers: Modifiers) -> Input {
     Input::Key {
         key,
         physical_key: None,
         pressed: true,
         repeat: false,
-        modifiers: Modifiers::NONE,
+        modifiers,
     }
 }
 
@@ -212,5 +218,87 @@ fn drops_require_review_and_escape_does_not_save_a_pin() {
     f.panel.review(incoming);
     f.frame(vec![]);
     assert!(matches!(f.frame(vec![key(Key::Escape)]), Event::Close));
+    assert_eq!(f.settings, before);
+}
+
+#[test]
+fn keyboard_switch_repositions_filters_and_follows_a_returning_display_without_replacing_pins() {
+    let mut f = Fixture::new();
+    let desk = profile("Desk", &f.settings);
+    let talk = Profile {
+        name: "Presentation".into(),
+        appearance: Appearance {
+            display: Some("B".into()),
+            edge: Edge::Right,
+            size: Size::Large,
+            only_here: true,
+            stretch: true,
+            titles: true,
+            retract: true,
+            light: true,
+            accent: 4,
+            twelve_hour: true,
+            seconds: true,
+        },
+    };
+    f.settings.save_profile(None, desk.clone(), true).unwrap();
+    f.settings.save_profile(None, talk.clone(), false).unwrap();
+    f.settings.move_pin(1, 0);
+    let pins = f.settings.pins.clone();
+
+    f.panel.toggle(Page::Quick, 0.5);
+    f.frame(vec![shortcut(Key::L, Modifiers::CTRL)]);
+    f.frame(vec![key(Key::ArrowDown)]);
+    assert!(matches!(f.frame(vec![key(Key::Enter)]), Event::Close));
+    assert_eq!(f.settings.active(), Some(&talk));
+    assert_eq!(f.settings.appearance(), talk.appearance);
+    let displays = &mut f.desktop.displays;
+    assert_eq!(layout::selected(displays, &f.settings).unwrap().id, "A");
+    displays.push(Display {
+        id: "B".into(),
+        primary: false,
+        dpi: 144,
+        ..displays[0].clone()
+    });
+    let target = layout::selected(displays, &f.settings).unwrap();
+    assert_eq!(target.id, "B");
+    let shown = model::groups(&f.settings, &f.desktop.windows, &target.id, &f.groups);
+    assert_eq!(shown.len(), pins.len());
+    assert!(shown.iter().all(|group| group.windows.is_empty()));
+    let bar = target.bar(&f.settings, shown.len(), false);
+    assert_eq!(bar.w, 87);
+    assert_eq!(bar.right(), target.work.right() - 3);
+    f.settings.apply_profile("Desk").unwrap();
+    assert_eq!(f.settings.appearance(), desk.appearance);
+    assert_eq!(f.settings.pins, pins);
+}
+
+#[test]
+fn compact_profile_editor_saves_only_on_request_and_escape_protects_live_edits() {
+    let mut f = Fixture::new();
+    let display = &mut f.desktop.displays[0];
+    display.dpi = 288;
+    display.bounds.w = 860;
+    display.bounds.h = 1200;
+    display.work = display.bounds;
+    f.panel.toggle(Page::Profiles, 0.5);
+    f.frame(vec![shortcut(Key::S, Modifiers::CTRL)]);
+    f.frame(vec![]);
+    f.frame(vec![Input::Text("Desk".into())]);
+    assert!(f.settings.profiles.is_empty());
+    f.frame(vec![key(Key::Enter)]);
+    assert_eq!(f.settings.active_profile.as_deref(), Some("Desk"));
+
+    f.settings.stretch = true;
+    let before = f.settings.clone();
+    f.frame(vec![]);
+    assert!(matches!(f.frame(vec![key(Key::Enter)]), Event::None));
+    f.frame(vec![]);
+    assert!(matches!(f.frame(vec![key(Key::Escape)]), Event::None));
+    assert_eq!(f.settings, before);
+    f.frame(vec![shortcut(Key::S, Modifiers::CTRL)]);
+    f.frame(vec![]);
+    f.frame(vec![Input::Text("Cancelled".into())]);
+    assert!(matches!(f.frame(vec![key(Key::Escape)]), Event::None));
     assert_eq!(f.settings, before);
 }
