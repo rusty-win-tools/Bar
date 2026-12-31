@@ -73,6 +73,23 @@ Settings, profiles and ordered pin names/paths are plain JSON in `%LOCALAPPDATA%
 
 An amber dot on the gear signals a problem; open a panel for details. Bar will not overwrite unreadable or invalid settings. Exit Bar, repair or rename `settings.json`, then reopen it. Renaming the file also resets placement, profiles and pins without deleting the old copy. To uninstall the portable build, exit Bar, remove the extracted files and optionally remove its local data folder.
 
+## WinUI 3 preview
+
+The optional WinUI 3 interface uses a local Rust engine. It stores its own settings
+and Worksets under `%LOCALAPPDATA%\Rusty\Bar.WinUI`. The release downloads
+still use the original interface; some features and shortcuts differ.
+
+From the repository root, with the .NET 10 SDK, Windows App Runtime 2, stable Rust
+for MSVC, Visual C++ tools and the Windows SDK:
+
+```powershell
+dotnet build .\winui\RustyBar.csproj -c Release -r win-x64
+cargo test --locked --release --manifest-path .\winui\engine\Cargo.toml
+```
+
+Open `RustyBar.exe` in the build output. Keep `rusty-bar-engine.exe` and
+the other output files beside it. Press **Ctrl+Alt+J** for Worksets and help.
+
 ## Build and check
 
 Use stable Rust with the Windows MSVC toolchain, Visual Studio C++ Build Tools and the Windows SDK (including the resource compiler). Install the matching Rust target and MSVC libraries for any cross-build. The UI is the vendored `pulse_ui` using eframe/egui and OpenGL; the `windows` crate binds Win32, DWM, GDI, COM and Shell APIs. No additional runtime service is required.
