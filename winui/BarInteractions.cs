@@ -4,6 +4,7 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text.Json;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -245,6 +246,12 @@ public sealed partial class MainWindow
         search.SelectAll();
     }
 
+    private static void MarkSearchAction(Button button, bool selected)
+    {
+        button.Style = StyleFor(selected ? "AccentButtonStyle" : "DefaultButtonStyle");
+        AutomationProperties.SetItemStatus(button, selected ? "Selected" : "");
+    }
+
     private async void SearchKey(object sender, KeyRoutedEventArgs e)
     {
         if (searchActions.Count == 0 || e.Key is not (VirtualKey.Up or VirtualKey.Down or VirtualKey.Enter)) return;
@@ -254,11 +261,11 @@ public sealed partial class MainWindow
             if (!e.KeyStatus.WasKeyDown) await GuardAsync(searchActions[Math.Max(selectedAction, 0)].run);
             return;
         }
-        if (selectedAction >= 0) searchActions[selectedAction].button.BorderThickness = new(1);
+        if (selectedAction >= 0) MarkSearchAction(searchActions[selectedAction].button, false);
         selectedAction = selectedAction < 0 ? (e.Key == VirtualKey.Down ? 0 : searchActions.Count - 1)
             : (selectedAction + (e.Key == VirtualKey.Up ? -1 : 1) + searchActions.Count) % searchActions.Count;
         var current = searchActions[selectedAction].button;
-        current.BorderThickness = new(4);
+        MarkSearchAction(current, true);
         current.StartBringIntoView();
     }
 
@@ -268,16 +275,31 @@ public sealed partial class MainWindow
     private void BuildQuick()
     {
         var time = Heading("");
+        time.TextWrapping = TextWrapping.Wrap;
         var month = new CalendarView { FirstDayOfWeek = Windows.Globalization.DayOfWeek.Monday,
-            SelectionMode = CalendarViewSelectionMode.None, HorizontalAlignment = HorizontalAlignment.Left };
+            SelectionMode = CalendarViewSelectionMode.None, HorizontalAlignment = HorizontalAlignment.Stretch,
+            MaxWidth = 520 };
         var folders = Column(Heading("Windows folders"));
-        foreach (string name in new[] { "Home", "Downloads", "Desktop", "Documents", "Pictures" })
-            folders.Children.Add(ActionButton(name, async () => await CallAsync(new { op = "folder", name })));
+        foreach (var (name, glyph) in new[] { ("Home", "\uE80F"), ("Downloads", "\uE896"), ("Desktop", "\uE7F8"),
+                     ("Documents", "\uE8A5"), ("Pictures", "\uE91B") })
+        {
+            var open = ActionButton(name, async () => await CallAsync(new { op = "folder", name }));
+            open.Content = Row(new FontIcon { Glyph = glyph, FontSize = 16 }, RustyUi.Cell(name),
+                new FontIcon { Glyph = "\uE8A7", FontSize = 13 });
+            open.HorizontalAlignment = open.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            AutomationProperties.SetName(open, $"Open {name} in File Explorer");
+            folders.Children.Add(open);
+        }
+        var keys = Column(Heading("Panel shortcuts"));
+        foreach (var (chord, action) in new[] { ("Ctrl+F", "Find a task"), ("Ctrl+P", "Pins"), ("Ctrl+,", "Layouts"),
+                     ("Ctrl+K", "Quick"), ("Ctrl+L", "Profiles"), ("Esc", "Cancel or minimize") })
+            keys.Children.Add(RustyUi.Cells((Wrap(chord), 1), (Hint(action), 2)));
         var ticker = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         void Tick() => time.Text = $"{(bar == null ? DateTime.Now.ToLongTimeString() : FormatTime(bar.Layout with { Seconds = true }))}  ·  {DateTime.Now:D}";
         ticker.Tick += (_, _) => { if (hostIndex != 3 || hostClosing) ticker.Stop(); else Tick(); };
         time.Unloaded += (_, _) => ticker.Stop();
-        AddPage("Quick", "\uE787", new ScrollViewer { Content = Column(time, Card(Line(month, folders))) }, () =>
+        var page = RustyUi.Pair(Card(Column(time, month)), Column(Card(folders), Card(keys)), 684, 1.36);
+        AddPage("Quick", "\uE787", new ScrollViewer { Content = page }, () =>
         {
             month.SetDisplayDate(DateTimeOffset.Now);
             Tick();

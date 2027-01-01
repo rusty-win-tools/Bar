@@ -1,7 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 using Windows.System;
 
 namespace RustyPreview;
@@ -21,18 +20,12 @@ public sealed partial class MainWindow
         var monitor = selected ?? state.Displays.FirstOrDefault(d => d.Primary) ?? state.Displays[0];
         var b = monitor.Bounds;
         double aspect = Math.Clamp((b[2] - b[0]) / (double)Math.Max(1, b[3] - b[1]), .5, 2.6);
-        double width = Math.Min(124, 84 * aspect), height = width / aspect;
+        double width = Math.Min(148, 92 * aspect), height = width / aspect;
         bool offline = layout.Display != null && selected == null;
         var accent = AccentBrush(layout.Accent);
-        var surface = new Grid
-        {
-            Width = width, Height = height,
-            Background = new SolidColorBrush(layout.Light ? Microsoft.UI.Colors.WhiteSmoke : Microsoft.UI.Colors.Black),
-            CornerRadius = new(5)
-        };
         double thickness = layout.Size switch { "Slim" => 5, "Large" => 9, _ => 7 };
         double length = ((vertical ? height : width) - 6) * (layout.Stretch ? 1 : .62);
-        surface.Children.Add(new Border
+        var surface = Card(new Border
         {
             Background = accent, CornerRadius = new(2), Margin = new(3),
             Width = vertical ? thickness : length, Height = vertical ? length : thickness,
@@ -45,26 +38,39 @@ public sealed partial class MainWindow
                 "Top" => VerticalAlignment.Top, "Bottom" => VerticalAlignment.Bottom, _ => VerticalAlignment.Center
             }
         });
+        surface.Padding = new(0);
+        surface.Width = width;
+        surface.Height = height;
+        surface.CornerRadius = new(6);
+        surface.RequestedTheme = layout.Light ? ElementTheme.Light : ElementTheme.Dark;
         string screen = offline ? $"Disconnected · using {monitor.Name}" :
             selected == null ? $"Follow primary · {monitor.Name}" : selected.Name;
         string theme = layout.Light ? "Light" : "Dark";
-        var lines = Column(Label(name), Caption($"{layout.Edge} · {layout.Size} · {screen}"),
-            Caption($"{theme} · {state.Accents[layout.Accent]} · {FormatTime(layout with { Seconds = layout.Seconds && !vertical })}"),
-            Caption($"{(layout.Stretch ? "Stretched" : "Centered")} · {(layout.Only_here ? "This display" : "All displays")} · {(layout.Retract ? "Retracts" : "Stays open")}"));
-        lines.Spacing = 2;
-        ToolTipService.SetToolTip(lines, $"{name}\n{screen}\n{(layout.Titles && !vertical ? "Window titles" : "Icons only")}");
-        return Row(new Grid { Width = 128, Height = 88, Children = { surface } }, lines,
-            new Border { Background = accent, Width = 6, Height = 38, CornerRadius = new(3) });
+        string content = layout.Titles && !vertical ? "Window titles" : "Icons only";
+        var title = Heading(name);
+        title.TextWrapping = TextWrapping.Wrap;
+        var lines = Lines(title, Hint($"{screen}  ·  {layout.Edge}  ·  {layout.Size}  ·  {(layout.Stretch ? "Stretched" : "Centered")}"),
+            Hint($"{theme}  ·  {state.Accents[layout.Accent]}  ·  {FormatTime(layout with { Seconds = layout.Seconds && !vertical })}"),
+            Hint($"{content}  ·  {(layout.Only_here ? "This display" : "All displays")}  ·  {(layout.Retract ? "Retracts" : "Stays open")}"));
+        lines.VerticalAlignment = VerticalAlignment.Center;
+        return RustyUi.Pair(surface, lines, 528, .44);
     }
 
     private static StackPanel AppearanceForm(BarData state, Layout initial, Action<Layout> changed)
     {
         static ComboBox Options(string header, string current, params string[] values)
         {
-            var box = new ComboBox { Header = header, MinWidth = 136 };
+            var box = new ComboBox { Header = header, HorizontalAlignment = HorizontalAlignment.Stretch };
             foreach (string value in values) box.Items.Add(value);
             box.SelectedItem = current;
             return box;
+        }
+        static CheckBox Option(string text, bool value)
+        {
+            var check = new CheckBox { Content = Wrap(text), IsChecked = value, HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch };
+            AutomationProperties.SetName(check, text);
+            return check;
         }
         var display = new ComboBox { Header = "Display", HorizontalAlignment = HorizontalAlignment.Stretch };
         display.Items.Add(new ComboBoxItem { Content = "Follow primary display" });
@@ -87,7 +93,7 @@ public sealed partial class MainWindow
         var edge = Options("Edge", initial.Edge, "Top", "Bottom", "Left", "Right");
         var size = Options("Size", initial.Size, "Slim", "Regular", "Large");
         var theme = Options("Theme", initial.Light ? "Light" : "Dark", "Light", "Dark");
-        var accent = new ComboBox { Header = "Accent", MinWidth = 136 };
+        var accent = new ComboBox { Header = "Accent", HorizontalAlignment = HorizontalAlignment.Stretch };
         for (int i = 0; i < state.Accents.Length; i++)
         {
             var color = new Border { Width = 18, Height = 18, CornerRadius = new(9), Background = AccentBrush(i) };
@@ -96,12 +102,12 @@ public sealed partial class MainWindow
             accent.Items.Add(item);
         }
         accent.SelectedIndex = initial.Accent;
-        var stretch = new CheckBox { Content = "Fill the display edge", IsChecked = initial.Stretch };
-        var retract = new CheckBox { Content = "Retract after one second away · hover the rail to reveal", IsChecked = initial.Retract };
-        var onlyHere = new CheckBox { Content = "Only windows on the selected display", IsChecked = initial.Only_here };
-        var titles = new CheckBox { Content = "Window titles on horizontal bars", IsChecked = initial.Titles };
-        var twelve = new CheckBox { Content = "12-hour clock", IsChecked = initial.Twelve_hour };
-        var seconds = new CheckBox { Content = "Seconds on horizontal bars", IsChecked = initial.Seconds };
+        var stretch = Option("Fill the display edge", initial.Stretch);
+        var retract = Option("Retract after one second away", initial.Retract);
+        var onlyHere = Option("Only windows on the selected display", initial.Only_here);
+        var titles = Option("Window titles", initial.Titles);
+        var twelve = Option("12-hour clock", initial.Twelve_hour);
+        var seconds = Option("Show seconds", initial.Seconds);
         var preview = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
         void Update()
         {
@@ -110,15 +116,18 @@ public sealed partial class MainWindow
                 onlyHere.IsChecked == true, twelve.IsChecked == true, seconds.IsChecked == true, retract.IsChecked == true,
                 theme.SelectedIndex == 0, accent.SelectedIndex);
             titles.IsEnabled = seconds.IsEnabled = current.Edge is "Top" or "Bottom";
-            preview.Content = LayoutPreview(state, current, "Preview");
+            preview.Content = LayoutPreview(state, current, "Layout preview");
             changed(current);
         }
         foreach (var option in new[] { display, edge, size, theme, accent }) option.SelectionChanged += (_, _) => Update();
         foreach (var option in new[] { titles, stretch, twelve, seconds, onlyHere, retract }) option.Click += (_, _) => Update();
         Update();
-        return Column(preview, display, Line(edge, size), stretch, retract, onlyHere,
-            Wrap("Bar stays inside the work area without reserving space. It hides behind full-screen apps on this display."),
-            Line(theme, accent), titles, Line(twelve, seconds));
+        var placement = Card(Column(Heading("Placement"), display, RustyUi.Pair(edge, size, 286),
+            Lines(stretch, onlyHere, retract),
+            Hint("Hover the rail to reveal a retracted bar. Bar reserves no desktop space and hides behind full-screen apps.")));
+        var appearance = Card(Column(Heading("Appearance"), RustyUi.Pair(theme, accent, 308),
+            Lines(twelve, titles, seconds), Hint("Window titles and seconds are available on top and bottom bars.")));
+        return Column(RustyUi.Inset(preview), RustyUi.Pair(placement, appearance, 698));
     }
 
     private async Task SaveAppearance(Layout layout, string name = "", string? original = null, bool apply = true)
@@ -146,19 +155,18 @@ public sealed partial class MainWindow
     {
         layoutEditor.Children.Clear();
         var draft = state.Layout;
-        layoutEditor.Children.Add(Heading((state.Active ?? "Current layout") + (state.Modified ? " · Modified" : "")));
-        layoutEditor.Children.Add(Wrap("Apply changes to the live bar only, or save a separate copy in Profiles. All layouts share your pins."));
+        if (state.Active != null) layoutEditor.Children.Add(Hint($"Profile: {state.Active}{(state.Modified ? "  ·  Modified" : "")}"));
         var controls = AppearanceForm(state, state.Layout, next =>
         {
             draft = next;
             layoutDirty = draft != state.Layout;
         });
         saveLayout = () => SaveAppearance(draft);
-        controls.Children.Add(Line(ActionButton("Apply layout", saveLayout, true),
+        controls.Children.Add(RustyUi.Toolbar(ActionButton("Apply layout", saveLayout, true),
             ActionButton("Save as profile…", () => { BeginProfile(draft: draft); return Task.CompletedTask; }),
             ActionButton("Discard edits", CancelLayout)));
-        layoutEditor.Children.Add(Card(controls));
-        layoutEditor.Children.Add(Wrap("Ctrl+F · Tasks    Ctrl+P · Pins    Ctrl+K · Quick    Ctrl+L · Profiles    Ctrl+, · Layouts    Esc · Cancel or minimize this panel"));
+        layoutEditor.Children.Add(controls);
+        layoutEditor.Children.Add(Hint("Ctrl+S applies changes to the live bar only. Save a profile to keep a copy. All layouts share your pins."));
     }
 
     private async Task CancelLayout()
@@ -194,7 +202,9 @@ public sealed partial class MainWindow
         editingProfile = true;
         if (hostIndex != 4) GoTo(4);
         profilesPanel.Children.Clear();
-        profilesPanel.Children.Add(Heading(original == null ? "New profile" : $"Edit {original.Name}"));
+        var heading = Heading(original == null ? "New profile" : $"Edit {original.Name}");
+        heading.TextWrapping = TextWrapping.Wrap;
+        profilesPanel.Children.Add(heading);
         var name = new TextBox { Header = "Profile name", MaxLength = 40, Text = original?.Name ?? "", PlaceholderText = "Desk or Presentation" };
         bool applyInitially = original == null || original.Name == state.Active && (!state.Modified || draft != null);
         var apply = new CheckBox { Content = "Use on Bar after saving", IsChecked = applyInitially };
@@ -219,13 +229,16 @@ public sealed partial class MainWindow
             e.Handled = true;
             await GuardAsync(Save);
         };
-        var actions = Line(ActionButton("Save profile", Save, true), ActionButton("Cancel", CancelProfile));
+        var actions = RustyUi.Toolbar(ActionButton("Save profile", Save, true), ActionButton("Cancel", CancelProfile));
         if (original != null) actions.Children.Add(ActionButton("Copy live settings", () =>
         {
             if (bar != null) Fill(bar.Layout);
             return Task.CompletedTask;
         }));
-        profilesPanel.Children.Add(Card(Column(name, apply, actions, settings)));
+        apply.VerticalAlignment = VerticalAlignment.Bottom;
+        profilesPanel.Children.Add(RustyUi.Pair(name, apply, 580, 1.45));
+        profilesPanel.Children.Add(actions);
+        profilesPanel.Children.Add(settings);
         profileView.ChangeView(null, 0, null, true);
         DispatcherQueue.TryEnqueue(() => { name.Focus(FocusState.Keyboard); name.SelectAll(); });
     }
@@ -254,11 +267,11 @@ public sealed partial class MainWindow
     {
         saveProfile = null;
         profilesPanel.Children.Clear();
-        profilesPanel.Children.Add(Wrap($"{state.Profiles.Length} of 16 profiles · Ctrl+S saves a new copy. Click a preview or use ↑ ↓ and Enter to switch. All profiles share your pins."));
+        profilesPanel.Children.Add(Hint($"{state.Profiles.Length} of 16 profiles  ·  Ctrl+S saves a new copy. Choose a preview or use ↑ ↓ and Enter to switch. All profiles share your pins."));
         if (state.Profiles.Length == 0)
         {
             profilesPanel.Children.Add(Card(LayoutPreview(state, state.Layout, "Current bar")));
-            profilesPanel.Children.Add(Wrap("Save the current bar, then customize a second profile for another display or task."));
+            profilesPanel.Children.Add(RustyUi.Empty("\uE8B7", "No saved profiles", "Use Save current to keep this layout, then customize a copy for another display or task."));
             return;
         }
         var buttons = new List<Button>();
@@ -289,7 +302,7 @@ public sealed partial class MainWindow
                 next.Focus(FocusState.Keyboard);
                 next.StartBringIntoView();
             };
-            var actions = Column(ActionButton("Edit", () => { BeginProfile(profile); return Task.CompletedTask; }),
+            var actions = RustyUi.Toolbar(ActionButton("Edit", () => { BeginProfile(profile); return Task.CompletedTask; }),
                 ActionButton("Remove…", async () =>
                 {
                     if (await ConfirmAsync("Remove profile?", $"Remove {profile.Name}? The live layout and pins will not change.", "Remove"))
@@ -300,13 +313,8 @@ public sealed partial class MainWindow
                 BeginProfile(profile, state.Layout);
                 return Task.CompletedTask;
             }));
-            var row = new Grid { ColumnSpacing = 12 };
-            row.ColumnDefinitions.Add(new ColumnDefinition());
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            Grid.SetColumn(actions, 1);
-            row.Children.Add(button);
-            row.Children.Add(actions);
-            profilesPanel.Children.Add(row);
+            actions.VerticalAlignment = VerticalAlignment.Center;
+            profilesPanel.Children.Add(RustyUi.Pair(button, actions, 752, 2.35));
         }
         if (hostIndex == 4) DispatcherQueue.TryEnqueue(() =>
         {
