@@ -132,7 +132,7 @@ impl Engine {
             .context("Could not open the Bar session.")?;
         session
             .try_lock()
-            .context("Another Bar preview is already running. Close it, then refresh.")?;
+            .context("Another Bar window is already running. Close it, then refresh.")?;
         self.session = Some(session);
         self.settings = Some(match Settings::load(&dir.join("settings.json")) {
             Ok(settings) => settings,

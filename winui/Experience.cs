@@ -38,7 +38,7 @@ public sealed partial class MainWindow
     private readonly StackPanel pinEditor = Column();
     private readonly ScrollViewer pinView = new();
     private readonly ScrollViewer layoutView = new();
-    private readonly TextBlock status = Caption("Reading the task list…");
+    private readonly TextBlock status = Hint("Reading the task list…");
     private readonly Button toggle = new() { Content = "Show floating bar" };
 
     [DllImport("user32.dll")]
@@ -60,6 +60,28 @@ public sealed partial class MainWindow
 
     private static TextBlock Wrap(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap };
 
+    private static TextBlock Hint(string text)
+    {
+        var hint = Caption(text);
+        hint.TextWrapping = TextWrapping.Wrap;
+        hint.TextTrimming = TextTrimming.None;
+        return hint;
+    }
+
+    private static StackPanel Lines(params UIElement[] children)
+    {
+        var panel = Column(children);
+        panel.Spacing = 3;
+        return panel;
+    }
+
+    private Button TaskCommand(string glyph, string name, Func<Task> action)
+    {
+        var button = IconButton(glyph, name);
+        button.Click += async (_, _) => await GuardAsync(action);
+        return button;
+    }
+
     private void BuildPages()
     {
         CanClosePreviewAsync = async () =>
@@ -76,6 +98,7 @@ public sealed partial class MainWindow
         ReceivePathsAsync = inputs => PreviewPin(inputs);
         AcceptPins(Root);
         AutomationProperties.SetName(search, "Search tasks");
+        ToolTipService.SetToolTip(search, "Search windows and pins (Ctrl+F)");
         allTasks.Click += (_, _) => FindTask();
         search.TextChanged += (_, _) => DrawTasks();
         search.PreviewKeyDown += SearchKey;
@@ -102,17 +125,18 @@ public sealed partial class MainWindow
         taskView.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         taskView.RowDefinitions.Add(new RowDefinition());
         var taskList = new ScrollViewer { Content = tasks };
+        AutomationProperties.SetName(taskList, "Windows and pins");
         Grid.SetRow(taskList, 1);
-        taskView.Children.Add(Column(Row(new FontIcon { Glyph = "\uE721" }, search, allTasks), status));
+        taskView.Children.Add(Column(Row(new FontIcon { Glyph = "\uE721", FontSize = 16 }, search, allTasks), status));
         taskView.Children.Add(taskList);
         AddPage("Tasks", "\uE8A6", taskView,
-            () => Refresh(), Line(ActionButton("Refresh", () => Refresh()), toggle));
+            () => Refresh(), RustyUi.Toolbar(ActionButton("Refresh", () => Refresh()), toggle));
         pinView.Content = Column(pinEditor, pins);
         layoutView.Content = layoutEditor;
         AddPage("Pins", "\uE718", pinView, () => Refresh(),
             ActionButton("Choose app…", () => PreviewPin(null), true));
         AddPage("Layouts", "\uE7F8", layoutView, () => Refresh(),
-            Line(ActionButton("Refresh displays", () => Refresh()),
+            RustyUi.Toolbar(ActionButton("Refresh displays", () => Refresh()),
                 ActionButton("Profiles", () => { GoTo(4); return Task.CompletedTask; })));
         BuildQuick();
         BuildProfiles();
@@ -219,38 +243,57 @@ public sealed partial class MainWindow
         string[] words = search.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         bool Match(string value) => words.All(word => value.Contains(word, StringComparison.OrdinalIgnoreCase));
         allTasks.Visibility = ShowIf(taskScope != null);
+        int windowCount = 0;
         foreach (var g in bar.Groups)
         {
             if (taskScope != null && (g.Path ?? g.Icon) != taskScope) continue;
             var windows = g.Windows.Where(w => Match($"{g.Name} {w.Title}")).ToArray();
             if (windows.Length == 0 && (g.Windows.Length != 0 || !Match(g.Name))) continue;
-            var count = g.Windows.Length;
-            var header = Column(Heading(g.Name), Caption(count == 0 ? "Pinned  ·  Not open here" :
-                $"{(g.Pinned ? "Pinned  ·  " : "")}{count} open{(g.Active ? "  ·  Active" : "")}"));
+            windowCount += windows.Length;
+            int count = g.Windows.Length;
+            string countLabel = windows.Length == count ? $"{count} open" : $"{windows.Length} of {count} open";
+            var title = Label(g.Name);
+            ToolTipService.SetToolTip(title, g.Name);
+            var header = Lines(title, Caption(count == 0 ? "Pinned  ·  Not open here" :
+                $"{(g.Pinned ? "Pinned  ·  " : "")}{countLabel}{(g.Active ? "  ·  Active" : "")}"));
             FrameworkElement command = g.Pinned
                 ? ActionButton(count == 0 ? "Open…" : "Open new…", () => Launch(g))
                 : g.Path is string path ? ActionButton("Pin…", () => PreviewPin([path])) : Caption("Window only");
+            if (command is Button action)
+                AutomationProperties.SetName(action, $"{action.Content} {g.Name}");
             if (count == 0 && command is Button launch) searchActions.Add((g.Icon, launch, () => Launch(g)));
-            var card = Column(Row(TaskIcon(g), header, command));
-            card.ContextFlyout = AppMenu(g);
+            var section = Lines(RustyUi.Inset(Row(TaskIcon(g), header, command)));
+            section.ContextFlyout = AppMenu(g);
             foreach (var w in windows)
             {
-                var name = Column(Label(w.Title), Caption(w.Display + (w.Minimized ? "  ·  Minimized" : w.Active ? "  ·  Active" : "")));
-                ToolTipService.SetToolTip(name, w.Title);
-                var primary = ActionButton(w.Minimized ? "Restore" : "Switch", () => Act(w, "switch"), true);
+                string verb = w.Minimized ? "Restore" : "Switch";
+                var primary = ActionButton(verb, () => Act(w, "switch"));
+                primary.MinWidth = 84;
+                AutomationProperties.SetName(primary, $"{verb} · {w.Title} · {w.Display}");
                 searchActions.Add((w.Id, primary, () => Act(w, "switch")));
-                var actions = Line(primary);
-                if (!w.Minimized) actions.Children.Add(ActionButton("Minimize", () => Act(w, "minimize")));
-                card.Children.Add(Row(new FontIcon { Glyph = "\uE8A6", FontSize = 14 }, name, actions));
+                FrameworkElement minimize = w.Minimized ? new Grid { Width = 34 } :
+                    TaskCommand("\uE921", $"Minimize · {w.Title}", () => Act(w, "minimize"));
+                var window = RustyUi.Cells((RustyUi.Cell(w.Title), 2.8), (RustyUi.Cell(w.Display, muted: true), 1.2),
+                    (RustyUi.Cell(w.Minimized ? "Minimized" : w.Active ? "Active" : "Open", muted: true), 1));
+                var row = Row(new FontIcon { Glyph = "\uE8A6", FontSize = 14, Width = 22 }, window, RustyUi.Toolbar(primary, minimize));
+                row.Padding = new(12, 2, 8, 2);
+                section.Children.Add(row);
             }
-            tasks.Children.Add(Card(card));
+            tasks.Children.Add(section);
         }
-        status.Text = $"{tasks.Children.Count} apps  ·  {searchActions.Count} results  ·  {(bar.Layout.Only_here ? bar.Display : "All displays")}  ·  ↑ ↓ Choose   Enter Open";
+        status.Text = $"{tasks.Children.Count} apps  ·  {windowCount} windows  ·  {(bar.Layout.Only_here ? bar.Display : "All displays")}  ·  ↑ ↓ Choose   Enter Switch or open";
         if (keep != null && (selectedAction = searchActions.FindIndex(row => row.key == keep)) >= 0)
-            searchActions[selectedAction].button.BorderThickness = new(4);
-        if (tasks.Children.Count == 0) tasks.Children.Add(Card(Column(
-            Wrap("No matching tasks. Clear the search, open an app or choose a pin."),
-            ActionButton("View pins", () => { GoTo(1); return Task.CompletedTask; }))));
+            MarkSearchAction(searchActions[selectedAction].button, true);
+        if (tasks.Children.Count == 0)
+        {
+            bool filtered = words.Length > 0 || taskScope != null;
+            tasks.Children.Add(filtered
+                ? RustyUi.Empty("\uE721", "No matching tasks", "Try another app or window title, or show all apps.")
+                : RustyUi.Empty("\uE8A6", "No windows or pins here", "Open an app on this display or add a pin to launch it from Bar."));
+            tasks.Children.Add(filtered
+                ? ActionButton("Show all apps", () => { FindTask(clear: true); return Task.CompletedTask; })
+                : ActionButton("View pins", () => { GoTo(1); return Task.CompletedTask; }));
+        }
     }
 
     private async Task PreviewPin(string[]? inputs)
@@ -269,10 +312,12 @@ public sealed partial class MainWindow
         string path = data.GetProperty("path").ToString();
         string source = data.GetProperty("source").ToString();
         var name = new TextBox { Header = "Button name", Text = data.GetProperty("name").ToString(), MaxLength = 255 };
-        var preview = Card(Column(Heading("Review this desktop app"), name,
-            Wrap(source == path ? path : $"Shortcut: {source}\nOnly this executable will be pinned:\n{path}"),
-            Wrap("Only pin a trusted application. Saving its path won't open it."),
-            Line(ActionButton("Pin app", async () =>
+        var target = Wrap(source == path ? path : $"Shortcut: {source}\nOnly this executable will be pinned:\n{path}");
+        target.IsTextSelectionEnabled = true;
+        var preview = Card(Column(Heading("Review this desktop app"),
+            RustyUi.Pair(Column(name, Hint("Only pin a trusted application. Saving its path won't open it.")),
+                RustyUi.Inset(Lines(Caption("Executable"), target)), 634, .8),
+            RustyUi.Toolbar(ActionButton("Pin app", async () =>
             {
                 await Edit(new { op = "pin", name = name.Text, path }, pinEditor.Children.Clear);
                 if (bar?.Warning == null) Notify("App pinned.", InfoBarSeverity.Success);
@@ -297,21 +342,34 @@ public sealed partial class MainWindow
         if (bar == null) return;
         pins.Children.Clear();
         var ordered = bar.Groups.Where(group => group.Pinned).ToArray();
-        pins.Children.Add(Caption($"{ordered.Length} of 128 pins · Drag to reorder or use the buttons. Drop one local .exe or .lnk to review it."));
+        pins.Children.Add(Hint($"{ordered.Length} of 128 pins  ·  Drag to reorder or use the arrows. Drop one local .exe or .lnk to review it."));
         if (ordered.Length == 0)
-            pins.Children.Add(Wrap("Choose or drop one local .exe or .lnk without arguments, or pin a running app from Tasks. Pin order is shared by all layouts."));
+            pins.Children.Add(RustyUi.Empty("\uE718", "No pinned apps", "Choose a local app or pin a running app from Tasks. All layouts share this order."));
         for (int i = 0; i < ordered.Length; i++)
         {
             var pin = ordered[i];
-            var actions = Line(ActionButton("Open…", () => Launch(pin)));
-            if (i > 0) actions.Children.Add(ActionButton("Move up", () => Edit(new { op = "earlier", path = pin.Path })));
-            if (i + 1 < ordered.Length) actions.Children.Add(ActionButton("Move down", () => Edit(new { op = "later", path = pin.Path })));
-            actions.Children.Add(ActionButton("Unpin…", async () =>
+            var up = TaskCommand("\uE74A", $"Move {pin.Name} up", () => Edit(new { op = "earlier", path = pin.Path }));
+            var down = TaskCommand("\uE74B", $"Move {pin.Name} down", () => Edit(new { op = "later", path = pin.Path }));
+            up.IsEnabled = i > 0;
+            down.IsEnabled = i + 1 < ordered.Length;
+            var open = ActionButton("Open…", () => Launch(pin));
+            var unpin = ActionButton("Unpin…", async () =>
             {
                 if (await ConfirmAsync("Remove pin?", $"Remove {pin.Name} from Bar? The app stays installed.", "Unpin"))
                     await Edit(new { op = "unpin", path = pin.Path });
-            }));
-            var item = Card(Column(Line(TaskIcon(pin), Heading($"{i + 1}   {pin.Name}")), Wrap(pin.Path ?? ""), actions));
+            });
+            AutomationProperties.SetName(open, $"Open {pin.Name}");
+            AutomationProperties.SetName(unpin, $"Unpin {pin.Name}");
+            var actions = RustyUi.Toolbar(open, up, down, unpin);
+            actions.HorizontalAlignment = HorizontalAlignment.Right;
+            actions.VerticalAlignment = VerticalAlignment.Center;
+            var order = RustyUi.Cell((i + 1).ToString(), true, true);
+            order.Width = 26;
+            var name = Label(pin.Name);
+            ToolTipService.SetToolTip(name, pin.Name);
+            var identity = Row(Line(order, TaskIcon(pin)), Lines(name, RustyUi.Cell(pin.Path ?? "", muted: true)), new Grid());
+            var item = Card(RustyUi.Pair(identity, actions, 605, 1.3));
+            item.Padding = new(10, 7, 12, 7);
             AllowReorder(item, pin);
             pins.Children.Add(item);
         }

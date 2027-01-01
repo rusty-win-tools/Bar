@@ -33,11 +33,14 @@ public sealed partial class MainWindow
         clock = new TextBlock
         {
             TextAlignment = TextAlignment.Center, FontSize = placement.Vertical ? 11 : 14,
+            TextTrimming = TextTrimming.CharacterEllipsis,
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
         };
+        Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(clock, FontNumeralAlignment.Tabular);
         clockDetail = new TextBlock
         {
             TextAlignment = TextAlignment.Center, FontSize = 10, Opacity = .82,
+            TextTrimming = TextTrimming.CharacterEllipsis,
             Visibility = ShowIf(placement.Vertical || placement.Thickness >= 48)
         };
         var content = Column(clock, clockDetail);
@@ -208,12 +211,11 @@ public sealed partial class MainWindow
             Canvas.SetTop(button, vertical ? slot.Start + .5 : 2);
             icons.Children.Add(button);
         }
-        stripBody = new Border
-        {
-            Child = icons, RequestedTheme = data.Layout.Light ? ElementTheme.Light : ElementTheme.Dark,
-            BorderThickness = new(1), BorderBrush = AccentBrush(data.Layout.Accent), CornerRadius = new(6),
-            Background = new SolidColorBrush(data.Layout.Light ? Microsoft.UI.Colors.WhiteSmoke : Microsoft.UI.ColorHelper.FromArgb(255, 28, 28, 32))
-        };
+        stripBody = Card(icons);
+        stripBody.Padding = new(0);
+        stripBody.RequestedTheme = data.Layout.Light ? ElementTheme.Light : ElementTheme.Dark;
+        stripBody.BorderBrush = AccentBrush(data.Layout.Accent);
+        stripBody.CornerRadius = new(6);
         void Shortcut(VirtualKey key, Action show)
         {
             var accelerator = new KeyboardAccelerator { Key = key, Modifiers = VirtualKeyModifiers.Control };
