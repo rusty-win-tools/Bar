@@ -78,6 +78,13 @@ Settings, profiles and ordered pin names/paths are plain JSON in `%LOCALAPPDATA%
 
 An amber dot on the gear signals a problem; open a panel for details. Bar will not overwrite unreadable or invalid settings. Exit Bar, repair or rename `settings.json`, then reopen it. Renaming the file also resets placement, profiles and pins without deleting the old copy. To uninstall the portable build, exit Bar, remove the extracted files and optionally remove its local data folder.
 
+## App updates
+
+**App updates > Check for updates** compares this copy with the latest stable release on GitHub.
+Turn on **Check automatically** for daily checks while the app is open and an in-app notice for each new version.
+Checks are optional and off by default. They request only this app's public release address, never upload
+your files or install anything. Check preferences and results are saved locally.
+
 ## WinUI 3 and local builds
 
 The Windows downloads use WinUI 3 and a local Rust engine. Settings and
